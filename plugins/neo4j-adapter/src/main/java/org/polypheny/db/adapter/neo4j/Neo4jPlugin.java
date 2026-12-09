@@ -596,6 +596,16 @@ public class Neo4jPlugin extends PolyPlugin {
                         "Bulk load is only supported for Docker deployments, not " + deployMode.name() );
             }
 
+            // The store goes down for the duration of the import, so a transaction that is still
+            // open cannot be allowed to continue against it. Refusing is the only honest answer
+            // here: committing on its behalf would decide for the transaction manager, and for a
+            // transaction that spans several stores it would commit this half and leave the rest.
+            if ( transactionProvider.hasOpenTransactions() ) {
+                throw new GenericRuntimeException(
+                        "Bulk load cannot run while transactions are open on this adapter. "
+                                + "Let them finish and start the load again." );
+            }
+
             PhysicalGraph graph = singleGraph();
             int instanceId = Integer.parseInt( settings.get( "instanceId" ) );
             DockerInstance instance = DockerManager.getInstance().getInstanceById( instanceId )
@@ -609,7 +619,8 @@ public class Neo4jPlugin extends PolyPlugin {
                     onProgress );
 
             // neo4j-admin import refuses to touch a store that is in use, so the serving
-            // container has to go down for the duration of the import.
+            // container has to go down for the duration of the import. There is nothing left to
+            // commit at this point, but the DDL session still has to be released.
             transactionProvider.commitAll();
             session.close();
             db.close();

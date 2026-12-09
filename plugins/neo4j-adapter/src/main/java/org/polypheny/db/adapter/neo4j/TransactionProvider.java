@@ -146,6 +146,18 @@ public class TransactionProvider {
     }
 
 
+    /**
+     * Whether any transaction is still open on this adapter.
+     * <p>
+     * A bulk load stops the store, so it cannot run while a transaction is in flight. Committing
+     * those transactions here would decide on their behalf what only the transaction manager may
+     * decide, and for a transaction that spans several stores it would commit this one half of it.
+     */
+    public boolean hasOpenTransactions() {
+        return ddlTransaction != null || !register.isEmpty();
+    }
+
+
     public void commitAll() {
         if ( ddlSession != null && ddlTransaction != null ) {
             ddlTransaction.commit();
