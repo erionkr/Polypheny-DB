@@ -26,6 +26,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.adapter.BulkLoadProgress;
 import org.polypheny.db.adapter.BulkLoadable;
+import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.transaction.Transaction;
+import org.polypheny.db.transaction.TransactionManager;
+import org.polypheny.db.transaction.locking.Lockable;
 import org.polypheny.db.webui.models.BulkLoadJobModel;
 
 /**
@@ -42,6 +46,8 @@ import org.polypheny.db.webui.models.BulkLoadJobModel;
 public class BulkLoadCrud {
 
     private static final BulkLoadCrud INSTANCE = new BulkLoadCrud();
+
+    private static final String ORIGIN = "Bulk load";
 
     private final Map<String, AtomicReference<BulkLoadJobModel>> jobs = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newCachedThreadPool( runnable -> {
@@ -65,27 +71,64 @@ public class BulkLoadCrud {
      *
      * @return the job, in its initial state, so the caller has the id to ask about later
      */
-    public BulkLoadJobModel start( String adapterName, BulkLoadable loadable, Path datasetRoot ) {
+    public BulkLoadJobModel start(
+            String adapterName, BulkLoadable loadable, Path datasetRoot, TransactionManager transactionManager ) {
         String id = UUID.randomUUID().toString();
         AtomicReference<BulkLoadJobModel> job = new AtomicReference<>( new BulkLoadJobModel(
                 id, adapterName, BulkLoadJobModel.RUNNING, "starting", null, null, null, null ) );
         jobs.put( id, job );
 
         executor.submit( () -> {
+            Transaction transaction = null;
+            boolean settled = false;
             try {
+                transaction = transactionManager.startTransaction(
+                        Catalog.defaultUserId, Catalog.defaultNamespaceId, null, ORIGIN );
+
+                // A load takes the store away from underneath the system, so nothing else may be
+                // reading from it or writing to it. Acquiring the schema lock exclusively waits
+                // for the transactions that are already running and holds off the ones that
+                // follow, for as long as the load lasts.
+                update( job, BulkLoadProgress.of( "waiting for running transactions" ) );
+                transaction.acquireGlobalSchemaLock( Lockable.LockType.EXCLUSIVE );
+
                 String summary = loadable.bulkLoad( datasetRoot, progress -> update( job, progress ) );
+                transaction.commit();
+                settled = true;
+
                 log.info( "Bulk load into {}: {}", adapterName, summary );
                 job.set( new BulkLoadJobModel(
                         id, adapterName, BulkLoadJobModel.DONE, "done", null, null, summary, null ) );
-            } catch ( Exception e ) {
-                log.error( "Bulk load into adapter {} failed", adapterName, e );
+            } catch ( Throwable t ) {
+                log.error( "Bulk load into adapter {} failed", adapterName, t );
                 job.set( new BulkLoadJobModel(
                         id, adapterName, BulkLoadJobModel.FAILED, "failed", null, null, null,
-                        e.getMessage() ) );
+                        t.getMessage() ) );
+            } finally {
+                // The lock is held for the whole load, so letting go of it has to happen on every
+                // path out of here. A transaction left behind would stop every other one.
+                releaseQuietly( transaction, settled );
             }
         } );
 
         return job.get();
+    }
+
+
+    private void releaseQuietly( Transaction transaction, boolean settled ) {
+        if ( transaction == null || settled ) {
+            return;
+        }
+        try {
+            transaction.rollback( "The bulk load did not finish" );
+        } catch ( Throwable t ) {
+            log.error( "Could not roll back the transaction of a bulk load", t );
+            try {
+                transaction.releaseAllLocks();
+            } catch ( Throwable ignored ) {
+                log.error( "Could not release the locks of a bulk load either", ignored );
+            }
+        }
     }
 
 

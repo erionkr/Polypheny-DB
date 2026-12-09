@@ -2255,7 +2255,8 @@ public class Crud implements InformationObserver, PropertyChangeListener {
         }
 
 
-        ctx.json( BulkLoadCrud.getInstance().start( uniqueName, loadable, Path.of( datasetPath ) ) );
+        ctx.json( BulkLoadCrud.getInstance().start(
+                uniqueName, loadable, Path.of( datasetPath ), transactionManager ) );
     }
 
 

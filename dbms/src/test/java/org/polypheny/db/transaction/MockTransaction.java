@@ -35,6 +35,7 @@ import org.polypheny.db.processing.DataMigrator;
 import org.polypheny.db.processing.Processor;
 import org.polypheny.db.transaction.QueryAnalyzer.TransactionAnalyzer;
 import org.polypheny.db.transaction.locking.Lockable;
+import org.polypheny.db.transaction.locking.LockablesRegistry;
 import org.polypheny.db.transaction.locking.Lockable.LockType;
 
 public class MockTransaction implements Transaction {
@@ -251,6 +252,12 @@ public class MockTransaction implements Transaction {
     public void acquireLockable( Lockable lockable, LockType lockType ) {
         lockable.acquire( this, lockType );
         locks.add( lockable );
+    }
+
+
+    @Override
+    public void acquireGlobalSchemaLock( LockType lockType ) {
+        acquireLockable( LockablesRegistry.GLOBAL_SCHEMA_LOCKABLE, lockType );
     }
 
 }

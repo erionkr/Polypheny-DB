@@ -114,6 +114,16 @@ public interface Transaction {
     void acquireLockable( Lockable lockable, Lockable.LockType lockType );
 
     /**
+     * Acquires the lock that guards the schema as a whole, the one a schema change takes.
+     * <p>
+     * Taking it exclusively waits until every running transaction has finished and holds off the
+     * ones that follow. An operation that takes a store away from underneath the system, such as a
+     * bulk load, needs exactly that, and it cannot name the lock itself because the registry that
+     * holds it is not visible from every module.
+     */
+    void acquireGlobalSchemaLock( Lockable.LockType lockType );
+
+    /**
      * Flavor, how multimedia results should be returned from a store.
      */
     enum MultimediaFlavor {

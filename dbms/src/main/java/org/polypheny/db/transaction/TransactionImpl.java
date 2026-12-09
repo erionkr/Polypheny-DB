@@ -66,6 +66,7 @@ import org.polypheny.db.processing.Processor;
 import org.polypheny.db.processing.QueryProcessor;
 import org.polypheny.db.transaction.QueryAnalyzer.TransactionAnalyzer;
 import org.polypheny.db.transaction.locking.Lockable;
+import org.polypheny.db.transaction.locking.LockablesRegistry;
 import org.polypheny.db.type.entity.category.PolyNumber;
 import org.polypheny.db.util.DeadlockException;
 import org.polypheny.db.util.Pair;
@@ -448,6 +449,12 @@ public class TransactionImpl implements Transaction, Comparable<Object> {
         }
         lockable.acquire( this, lockType );
         lockedEntities.add( lockable );
+    }
+
+
+    @Override
+    public void acquireGlobalSchemaLock( Lockable.LockType lockType ) {
+        acquireLockable( LockablesRegistry.GLOBAL_SCHEMA_LOCKABLE, lockType );
     }
 
 
